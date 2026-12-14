@@ -1,0 +1,47 @@
+name: Package GPSQR v1.2.2-helloredio.2
+on:
+  push:
+    branches: ['release/v1.2.2-helloredio.2']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'szkocot/GPSQR' && github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Package the verified widget and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: szkocot/GPSQR
+          TARGET: ab95a30cdfa1f9fea7d517271b6928346b525e6c
+          TAG: v1.2.2-helloredio.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p WIDGETS/GPSQR
+          for file in WIDGETS/GPSQR/main.lua LICENSE; do
+            gh api "repos/$GH_REPO/contents/$file?ref=$TARGET" -H 'Accept: application/vnd.github.raw+json' > "WIDGETS/GPSQR/${file##*/}"
+          done
+          test "$(git hash-object WIDGETS/GPSQR/main.lua)" = "26f9bfe4e11ec997c4afe8c4bbe8ff637d0609ce"
+          test "$(git hash-object WIDGETS/GPSQR/LICENSE)" = "8e407a6132f1aca564755b3ffe8f764dc784a542"
+          zip -X GPSQR-1.2.2-helloredio.2.zip WIDGETS/GPSQR/main.lua WIDGETS/GPSQR/LICENSE
+          unzip -t GPSQR-1.2.2-helloredio.2.zip
+          cat > notes.md <<'END_NOTES'
+          ## V12 Max FPV dashboard
+          
+          ![V12 Max render with simulated telemetry](https://raw.githubusercontent.com/szkocot/GPSQR/ab95a30cdfa1f9fea7d517271b6928346b525e6c/docs/helloredio-fpv.png)
+          
+          The 320×240 layout now shows cell voltage, minimum cell average, peak battery power, top GPS speed, satellite count, time to first GPS lock and minimum LQ. The QR code, coordinates, header and link strip stay in place. Larger displays keep their navigation cards.
+          
+          Flight records reset on arm and remain visible after disarm. The FIX timer starts when the widget first sees telemetry. Power uses RxBt × Curr. Both cell readings use pack voltage divided by the cell count.
+          
+          ### Install
+          
+          1. Download **GPSQR-1.2.2-helloredio.2.zip** below. Back up your existing widget and extract the WIDGETS folder to the SD card root.
+          2. Remove an old WIDGETS/GPSQR/main.luac if present and restart the radio.
+          3. Use a single full-screen zone. Set **Cells** for your pack, e.g. 6 for 6S. The default 0 estimates the count and may misidentify partially discharged packs.
+          
+          Tested with simulated EdgeTX telemetry and Lua display callbacks. Hardware testing on the V12 Max is still pending.
+          END_NOTES
+          gh release create "$TAG" GPSQR-1.2.2-helloredio.2.zip --target "$TARGET" --title "GPSQR 1.2.2 - helloredio FPV for V12 Max" --notes-file notes.md
