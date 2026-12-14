@@ -1,19 +1,34 @@
 # GPSQR
 
-## helloredio edition
+## helloredio FPV for the V12 Max
 
-This fork pairs GPSQR with the [helloredio theme](https://github.com/szkocot/helloredio)
-for the blue/red HelloRadio V12 / V12 MAX: navy surfaces, pale text, blue labels
-and blue/red card accents. Amber warnings, green status indicators, gray stale
-readings and the black/white QR code keep their original meanings. Telemetry,
-QR encoding and layout logic are unchanged by this palette update.
+![GPSQR on a 320×240 V12 Max with six FPV cards, a GPS QR code and coordinates](docs/helloredio-fpv.png)
 
-Download `GPSQR-1.2.2-helloredio.zip` from the
-[helloredio release](https://github.com/szkocot/GPSQR/releases/tag/v1.2.2-helloredio.1),
-then copy `WIDGETS/GPSQR` to the SD card's `WIDGETS` folder. Remove the old
-`main.luac` cache when replacing `main.lua`, safely eject and restart the radio.
-The screenshots below show the original colors. The helloredio palette has not
-been tested in a simulator or on a physical radio.
+*3× render of the 320×240 widget with simulated telemetry. The QR code points to the Eiffel Tower.*
+
+This edition pairs GPSQR with the [helloredio theme](https://github.com/szkocot/helloredio).
+The 320×240 profile keeps the QR code, coordinates, header and link strip in place.
+Larger displays retain the original navigation cards.
+
+| Left | Right |
+| --- | --- |
+| **Cell voltage** · pack voltage divided by cell count | **Min cell** · lowest such average during flight |
+| **Max power** · peak sampled `RxBt × Curr` in watts | **Max speed** · peak GPS ground speed with GPS lock |
+| **Satellites** · count and time to first lock | **Min LQ** · lowest received `RQly` during flight |
+
+The four flight records reset on arm, update in the background and stay visible after disarm.
+Missing readings show `--`. The two voltage cards use the pack average. Individual cell
+imbalance cannot be determined from `RxBt`.
+
+**FIX** counts from the first observed telemetry link to the first valid GPS position
+meeting the widget's lock criteria (six satellites by default when `Sats` is available).
+The timer turns green and freezes at first lock. Reconnecting after at least ten seconds
+offline while disarmed starts a new timer and repeats automatic pack detection.
+This measures what the radio observes. A GPS that already has a lock may show `00:00`.
+
+[Install on a V12 Max](#v12-setup) · [Open the render](docs/helloredio-fpv.png)
+
+---
 
 ### A modern UI for modern radios.
 
@@ -29,7 +44,7 @@ Lost a quad in a field? Point your phone at the radio. GPSQR keeps a live, scann
 
 ## What it does
 
-**On screen**
+**Original navigation dashboard (larger displays)**
 
 - 🛰️ **A QR code that walks you to your model** — scan it with any phone, Google Maps opens at the model's last reported position. It re-encodes as soon as the model moves, and **stays on screen when telemetry dies**, so a crash still leaves you a code to follow.
 - 📍 **Distance to home** and **trip flown** — home is captured automatically at take-off, GPS jitter filtered out of the trip.
@@ -75,17 +90,16 @@ Lost a quad in a field? Point your phone at the radio. GPSQR keeps a live, scann
 
 ---
 
+<a id="v12-setup"></a>
 ## HelloRadioSky V12 Max (320×240)
 
-**Use GPSQR 1.2.2 from this fork.** The upstream **1.2.1 release does not support 320×240** and shows `unsupported screen size`, even with a full-screen widget zone. Version 1.2.2 already contains a dedicated compact layout; this fork packages that existing support.
+1. Copy [WIDGETS/GPSQR/main.lua](WIDGETS/GPSQR/main.lua) from this branch to `SD:/WIDGETS/GPSQR/main.lua`. Back up your existing file first. The earlier palette-only release lacks the FPV cards.
+2. Remove an old `main.luac` in the same folder if present. Safely eject the card and restart the radio.
+3. Use a single full-screen zone with the top bar, flight mode, sliders and trims off. Select **GPSQR**.
+4. In the widget settings set **Cells** to the model's series count, e.g. **6** for 6S. The default **0** estimates it from the first pack voltage using a 4.4 V ceiling. A partially discharged pack can be misidentified.
+5. Check that `RxBt` reports full pack voltage and `Curr` is in amps. The other cards use `RQly`, `GPS`, `Sats` and `GSpd`. Use `FM` for flight detection. Discover missing sensors as needed.
 
-1. Download `GPSQR-1.2.2-helloredio.zip` from [the helloredio release](https://github.com/szkocot/GPSQR/releases/tag/v1.2.2-helloredio.1).
-2. Close GPSQR on the radio, then extract the archive to the SD card root. Replace the old `WIDGETS/GPSQR/main.lua` (the version near the top must read `1.2.2`). Remove any old `main.luac` in that folder so no compiled 1.2.1 copy remains.
-3. Safely eject the SD card and restart the radio, then follow the full-screen setup below: one zone, top bar, flight mode, sliders and trims all OFF.
-
-No firmware change is needed to address the 1.2.1 screen-size rejection. The layout has not been tested on a physical V12 Max or EdgeTX 3.0 RC1; confirm text readability and phone scanning before relying on it in the field.
-
-![Existing 320×240 layout preview](docs/screenshot-320x240.png)
+Tested with simulated EdgeTX callbacks. Please check readability and QR scanning on the radio.
 
 ---
 
@@ -117,7 +131,7 @@ No firmware change is needed to address the 1.2.1 screen-size rejection. The lay
 
    > **If you see `GPSQR — unsupported screen size`**, your radio's panel is not one of the four supported sizes in the table above, and no Screens setting will change that.
 
-4. **Rebuild the sensor list.** Go to **Model → Telemetry** and use **Delete all**. Then run **Discover new** sensors with the model powered on and the link up, leaving it a few seconds so the slower frames (e.g. GPS) are seen too. Once they are all listed, **reboot the radio**.
+4. **Check the sensor list.** If any are missing, use **Model → Telemetry → Discover new** with the link up. Allow time for slower frames like GPS and reboot the radio after changes.
 
    > **The reboot matters.** A sensor keeps its last received value until the radio restarts, and re-discovering rebuilds the *list* without clearing those values. A leftover sensor can go on reporting a stale number on a model that has no such hardware — seen on a GPS-less model reporting 1–2 satellites until it was power-cycled. **Power-cycle after any sensor surgery.**
 
@@ -169,7 +183,7 @@ The third pill is the flight controller's own flight-mode string, shown **exactl
 - **On a dropout only blue turns gray.** Amber and red keep their color: if the last thing the model said was `!FS!`, hiding it is the last thing you want.
 - **ArduPilot gets the most out of this pill**, because its 50-odd modes are otherwise invisible from the radio.
 
-### What each card shows, and when
+### Navigation cards on larger displays
 
 Nothing is displayed until it means something:
 
@@ -224,7 +238,7 @@ Staleness is judged from the link statistics alone. If your setup has no link se
 
 ## Settings
 
-All settings are constants in the `CFG` table at the top of `WIDGETS/GPSQR/main.lua`. There are no on-screen controls: EdgeTX only delivers input to a widget in full-screen mode, so any control would be invisible to anyone running it as a plain telemetry page.
+Except for the 320×240 widget setting **Cells**, settings are constants in the `CFG` table at the top of `WIDGETS/GPSQR/main.lua`. There are no on-screen controls: EdgeTX only delivers input to a widget in full-screen mode, so any control would be invisible to anyone running it as a plain telemetry page.
 
 The ones worth knowing about:
 

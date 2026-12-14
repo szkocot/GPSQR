@@ -1,7 +1,9 @@
 -- ============================================================================
 --  GPSQR 1.2.2 - full-screen GPS / ELRS telemetry widget for EdgeTX color radios
 --
---  Shows satellites, live coordinates, a scannable Google-Maps QR code, height
+--  helloredio 320x240: six FPV cards, including elapsed time to first lock.
+--  Cells in widget settings overrides automatic pack detection on this panel.
+--  The original dashboard on other panels shows satellites, GPS QR, height
 --  above take-off (plus MSL), speed, course, distance to home, trip, flight
 --  time, the radio battery, milliamp-hours drawn, the time of day, the flight
 --  controller's own flight-mode string, and an ELRS RF panel. Works with
@@ -61,7 +63,7 @@
 --     Partly a choice -- an instrument should not need operating -- and partly
 --     the platform: EdgeTX only delivers input to a widget in FULL-SCREEN mode,
 --     so any control would be invisible to anyone running it as a plain screen.
---     Every setting is a constant in CFG below.
+--     The 320x240 layout also exposes Cells in the widget settings.
 --
 --  6. TRUST THE GPS, NOT THE SENSOR, FOR ANYTHING DERIVABLE. Course over ground
 --     is computed from consecutive fixes rather than read from Hdg, because the
@@ -84,7 +86,7 @@
 -- something that is. It is a local rather than a comment so it survives a tool
 -- that strips comments, and it is recorded here so the next dead-code audit
 -- leaves it alone.
-local VERSION = "1.2.2"
+local VERSION = "1.2.2-helloredio.2"
 
 -- ---------------------------------------------------------------------------
 --  USER CONFIGURATION
@@ -772,7 +774,9 @@ local battRange = { min = nil, max = nil }
 -- to start from nothing rather than inherit the last model's flight (see
 -- checkModel). Closures capture the `st` VARIABLE, so reassigning it here is seen
 -- by all of them.
+local compact = LCD_W == 320 and LCD_H == 240
 local function newState() return {
+  fpv = {}, -- reset on model change, shared by background and visible updates
   hasFix = false, sats = 0, satsKnown = false, satsOk = false, gpsKnown = false,
   lat = 0, lon = 0,
   stale = false,   -- RF link down: model-sourced readings are frozen, gray them
@@ -849,11 +853,17 @@ local function rememberField(name, id)
   fieldList[#fieldList + 1] = name
 end
 
-local function sv(name)
+local function sv(name, currentOnly)
   local id = fieldIds[name]
   if id == nil then
     local fi = getFieldInfo(name)
     if fi then id = fi.id; rememberField(name, id) else return nil end
+  end
+  -- isCurrent covers slow telemetry frames. isFresh expires between them.
+  if currentOnly and getSourceValue then
+    local value, current = getSourceValue(id)
+    if current then return value end
+    return nil
   end
   return getValue(id)
 end
@@ -884,9 +894,9 @@ local function validateField()
   if fi == nil or fi.id ~= fieldIds[name] then flushFields() end
 end
 
-local function svAny(list)
+local function svAny(list, currentOnly)
   for i = 1, #list do
-    local v = sv(list[i])
+    local v = sv(list[i], currentOnly)
     if v ~= nil then return v end
   end
   return nil
@@ -989,13 +999,13 @@ local function readSensors()
   -- 0 dBm would be an extremely STRONG signal.
   local function fresh(v) if v ~= nil and v ~= 0 then return v end return nil end
 
-  local a, b = fresh(svNum(sv("1RSS"))), fresh(svNum(sv("2RSS")))
+  local a, b = fresh(svNum(sv("1RSS", compact))), fresh(svNum(sv("2RSS", compact)))
   local rssiNow = nil
   if a and b then rssiNow = max(a, b) else rssiNow = a or b end
 
   -- LINK QUALITY stays live: 0% is not a false reading, it is precisely how a
   -- dead link looks, and that is worth seeing.
-  st.lq = svNum(sv("RQly"))
+  st.lq = svNum(sv("RQly", compact))
 
   -- STALE = the RF link is down, so every reading that comes FROM THE MODEL is
   -- now a frozen last-known value rather than live. Judge this from the LINK
@@ -1006,6 +1016,8 @@ local function readSensors()
   -- "present and reading zero" -- which is the state we are trying to detect.
   local linkKnown = svKnown("RQly") or svKnown("1RSS") or svKnown("2RSS")
   st.stale = linkKnown and (rssiNow == nil) and ((st.lq or 0) <= 0)
+
+  if compact and st.stale and svKnown("RQly") then st.lq = 0 end
 
   -- These HOLD their last real reading; st.stale tells the UI to gray them.
   -- TX POWER and RATE hold too: they only ever reach the radio INSIDE the link
@@ -1035,7 +1047,7 @@ local function readSensors()
     -- "the sensor does not exist" (unknown) from "the sensor says zero" --
     -- treating a missing sensor as 0 used to veto a perfectly good position and
     -- left the whole widget stuck on NO GPS.
-    local satRaw = svNum(svAny(CFG.SAT_SENSORS))
+    local satRaw = svNum(svAny(CFG.SAT_SENSORS, compact))
     st.satsKnown = satRaw ~= nil
     st.sats = satRaw and floor(satRaw + 0.5) or 0
     st.satsOk = (not st.satsKnown) or (st.sats >= CFG.MIN_SATS)
@@ -1043,14 +1055,16 @@ local function readSensors()
     -- Valid coordinates are what makes a fix. "0,0" is what a GPS reports before
     -- it has one, so reject that explicitly. A known-zero satellite count also
     -- means no fix; an UNKNOWN count must not veto anything.
-    local gps = sv("GPS")
+    local gps = sv("GPS", compact)
     local fix = (type(gps) == "table") and (gps.lat ~= nil) and (gps.lon ~= nil)
                 and not (gps.lat == 0 and gps.lon == 0)
                 and ((not st.satsKnown) or st.sats >= 1)
     st.hasFix = fix
     if fix then st.lat = gps.lat; st.lon = gps.lon end
 
-    st.spdKmh = (svNum(svAny(CFG.SPD_SENSORS)) or 0) * CFG.SPEED_TO_KMH
+    local speed = svNum(svAny(CFG.SPD_SENSORS, compact))
+    st.spdKmh = (speed or 0) * CFG.SPEED_TO_KMH
+    st.speedKnown = speed ~= nil
     -- =====================================================================
     --  ONE FC ALTITUDE, whatever this radio happens to call it.
     --
@@ -1476,7 +1490,59 @@ local function deriveAltitude()
   end
 end
 
-local function updateLogic(now)
+-- Only the 320x240 profile uses these readings. The widget measures time
+-- from the first observed link, since CRSF does not expose GPS power-on time.
+local function updateFPV(now, options)
+  local f = st.fpv
+  if not st.telem then
+    f.offline = f.offline or now
+    f.onGround = not st.armed
+    return
+  end
+  -- A long disconnect on the ground usually means a pack swap. Never clear
+  -- a flight summary or the recovery QR just because the link disappeared.
+  if f.offline and f.onGround and now - f.offline >= 1000 then
+    f.start, f.fix, f.cells, f.cell = nil, nil, nil, nil
+  end
+  f.offline = nil
+  f.start = f.start or now
+  if not f.fix then
+    f.elapsed = floor((now - f.start) / 100)
+    if gpsLock() then f.fix = f.elapsed end
+  end
+
+  -- Use the live pack sample, never the strip's held RxBt. Lock the count
+  -- before voltage sag can cause a 6S pack to be mistaken for a 5S pack.
+  local volts = svNum(sv("RxBt", true))
+  local setting = (options and options.Cells) or 0
+  if f.setting ~= setting then
+    f.setting, f.cells, f.minCell = setting, nil, nil
+  end
+  f.cell = nil
+  if volts and volts > 0 then
+    if not f.cells then
+      local count = setting > 0 and setting or math.ceil(volts / 4.4)
+      if count >= 1 and count <= 12 and (setting > 0 or volts / count >= 3.0) then
+        f.cells = count
+      end
+    end
+    if f.cells and volts / f.cells <= 4.5 then f.cell = volts / f.cells end
+  end
+
+  if not st.armed then return end
+  if f.cell then f.minCell = min(f.minCell or f.cell, f.cell) end
+  local amps = svNum(sv("Curr", true))
+  if volts and volts > 0 and amps and amps >= 0 then
+    f.maxPower = max(f.maxPower or 0, volts * amps)
+  end
+  local lq = st.lq
+  if lq and lq >= 0 and lq <= 100 then f.minLQ = min(f.minLQ or lq, lq) end
+  if gpsLock() and st.speedKnown and st.spdKmh >= 0 then
+    f.maxSpeed = max(f.maxSpeed or 0, st.spdKmh)
+  end
+end
+
+local function updateLogic(now, options)
   -- ARM STATE. Evaluated every frame and edge-triggered, so it tracks the model
   -- both ways -- the old code only ever had a path INTO the armed state when
   -- arming from motion, which left the pill stuck on ARMED after landing.
@@ -1492,6 +1558,10 @@ local function updateLogic(now)
     if armed ~= st.armed then
       st.armed = armed
       if armed then                               -- take-off: start a fresh flight
+        if compact then
+          local f = st.fpv
+          f.minCell, f.minLQ, f.maxPower, f.maxSpeed = nil, nil, nil, nil
+        end
         st.armTime, st.trip, st.flightSec = now, 0, 0
         st.flown = true                           -- there is now a flight to show
         st.tripKnown = false                      -- ...but not yet a measurable one
@@ -1557,6 +1627,12 @@ local function updateLogic(now)
     -- throttle does not.
     st.armBlocked = (state == "disarmed") and warn == true
     st.armWarn = warn or (st.gpsKnown and not st.armed and not gpsLock())
+  end
+
+  if compact then
+    updateFPV(now, options)
+    if st.armed and st.armTime then st.flightSec = (now - st.armTime) / 100 end
+    return -- this layout does not use altitude, home, trip or heading
   end
 
   -- FLIGHT-CONTROLLER ALTITUDE REFERENCE CHANGES.
@@ -2301,15 +2377,8 @@ local PROFILES = {
     -- width of a TX16S, so a pixel is 0.152 mm: values here are 1.98 mm tall
     -- against ~3.3 mm on a TX16S, and the QR at 3 px a module is 0.46 mm a module
     -- against the 0.59 mm MK2 owners scan. Whether it scans off this panel is the
-    -- open question. The layout was chosen to keep EVERYTHING the bigger panels
-    -- show, at the cost of size -- option A of the 320x240 study
-    -- (Tests/pa01-feasibility.html, built by build_pa01_page.py).
-    --
-    -- The fonts shrink 11-25% while the panel loses a third of its width, so text
-    -- claims a bigger share of this screen than of any other. Measured:
-    --   card label room 89 px   "DISTANCE TO HOME" is 96 -> lblDist (69)
-    --                           "MAX DIST TO HOME" is 94 -> "MAX DIST", as MAX ALT
-    --   card values             "123 km/h" 83, "12.34 km" 81: the widest fit
+    -- open question. The FPV layout has 89 px per card after padding.
+    -- The smaller FIX timer shares a row with the satellite count.
     --   strip cell 44.6 px      "TX POWER" 49 -> "TX PWR" 36; "RX BATT" 39
     --   "1275mAh" 46            crosses its cell's 1 px dividers by a pixel a
     --                           side; cosmetic, nothing collides
@@ -2327,11 +2396,7 @@ local PROFILES = {
     -- timer beside it. Dropping the name would buy nothing: the header's free
     -- space only becomes gap, the pills do not grow.
     --
-    -- "ALT", not "ALTITUDE": the label row also carries the MSL note, and
-    -- "ALTITUDE" + "2427m MSL" is 106 px, so statCard would drop the figure on
-    -- every frame. "ALT" leaves room in every case measured, imperial
-    -- "15781ft MSL" included (81 px). Landed, "MAX ALT" + note does not fit and
-    -- the max MSL is dropped -- statCard does that by design.
+    -- FPV: cell voltage, flight records, satellites and lock time.
     pad = 4,
     fLabel = SMLSIZE, fVal = MIDSIZE, fPill = SMLSIZE, fTimer = F_STD,
     fBatt  = F_STD,   fStripL = SMLSIZE, fStripV = SMLSIZE,  fCoL  = SMLSIZE,
@@ -2347,10 +2412,7 @@ local PROFILES = {
     stripH = 34, stripPadTop = 3, stripPadBot = 4,
     rcFrac = 0.32, qrFrac = 0.60, qrMargin = 0.02, coordPadX = 5,
     phUp = 14, phDown = 5,
-    lblDist    = "DIST TO HOME",
-    lblAlt     = "ALT",
-    lblMaxDist = "MAX DIST",
-    lblMaxAlt  = "MAX ALT",
+    fpvLabels = { "CELL VOLTAGE", "SATELLITES" },
     lblTxPwr   = "TX PWR",
     lblRxBatt  = "RX BATT",
     lblMah     = "USED",
@@ -2551,11 +2613,12 @@ local function computeLayout(z)
   -- metrics, and nothing else complained.
   L.labelRoom = colW - P.cardPadX - P.cardPadRight
 
+  local labels = P.fpvLabels
   L.ok = (rowH >= lhVal + lhLbl + P.okSlack)
          and (L.coord[4] >= lhCo + floor(lhCo / 3))
          and (cardsH > 0) and (leftW > 0) and (rcW > 0)
-         and (L.labelRoom >= textSize(P.lblMaxDist, L.fLabel))
-         and (L.labelRoom >= textSize(P.lblDist, L.fLabel))
+         and (L.labelRoom >= textSize(labels and labels[2] or P.lblMaxDist, L.fLabel))
+         and (L.labelRoom >= textSize(labels and labels[1] or P.lblDist, L.fLabel))
   return L
 end
 
@@ -2887,11 +2950,35 @@ local function drawStrip(L)
   end
 end
 
-local function drawScreen(L)
-  lcd.clear()
-  lcd.drawFilledRectangle(L.OX, L.OY, L.W, L.H, C.bg)
-  drawHeader(L)
+local function drawFPV(L)
+  local f = st.fpv
+  local live = st.stale and C.stale or nil
+  local held = st.armed and live or nil
+  local function card(i, accent, label, value, unit, color)
+    statCard(L.cards[i], accent, label, value or "--", value and unit or "", L, nil, color)
+  end
+  card(1, C.purple, L.P.fpvLabels[1], f.cell and string.format("%.2f", f.cell), "V", live)
+  card(2, C.teal, "MIN CELL", f.minCell and string.format("%.2f", f.minCell), "V", held)
+  card(3, C.blue, "MAX POWER", f.maxPower and tostring(floor(f.maxPower + 0.5)), "W", held)
+  local speed, unit
+  if f.maxSpeed then speed, unit = fmtSpeed(f.maxSpeed) end
+  card(4, C.amber, "MAX SPEED", speed, unit, held)
+  local accent = st.hasFix and (st.satsOk and C.green or C.amber) or C.red
+  local sats = st.satsKnown and tostring(st.sats) or "--"
+  card(5, accent, L.P.fpvLabels[2], sats, "", live)
+  local r = L.cards[5]
+  local elapsed = st.gpsKnown and (f.fix or f.elapsed)
+  local timer = elapsed and fmtTime(elapsed) or "--:--"
+  local room = L.labelRoom - textSize(sats, L.fVal) - 4
+  if textSize("FIX " .. timer, L.fLabel) <= room then timer = "FIX " .. timer end
+  local color = live or (f.fix and C.green or (elapsed and C.amber or C.dim))
+  local _, h = textSize(timer, L.fLabel)
+  lcd.drawText(r[1] + r[3] - L.P.cardPadRight - 1,
+               r[2] + r[4] - L.P.cardPadBot - h - 3, timer, L.fLabel + color + RIGHT)
+  card(6, C.orange, "MIN LQ", f.minLQ and tostring(floor(f.minLQ + 0.5)), "%", held)
+end
 
+local function drawNavigation(L, lock)
   -- Presentation states, so a number is only ever shown when it means something:
   --   no GPS LOCK    every flight figure is "--"  (nothing is trustworthy yet)
   --   locked, on the ground, nothing flown yet
@@ -2902,7 +2989,6 @@ local function drawScreen(L)
   --                  the cards switch to that flight's MAXIMA (relabeled
   --                  "MAX ..."), because that is the debrief you want after
   --                  landing. TRIP and FLIGHT TIME already hold their totals.
-  local lock = gpsLock()
   local showMax = lock and st.flown and not st.armed
 
   -- Color for a value that is supposed to be LIVE. When the link is down it is
@@ -2997,7 +3083,14 @@ local function drawScreen(L)
     hV, hU = string.format("%d", floor(h + 0.5) % 360), "deg"
   end
   statCard(L.cards[6], C.orange, "HEADING", hV, hU, L, nil, live)
+end
 
+local function drawScreen(L)
+  lcd.clear()
+  lcd.drawFilledRectangle(L.OX, L.OY, L.W, L.H, C.bg)
+  drawHeader(L)
+  local lock = gpsLock()
+  if L.P.fpvLabels then drawFPV(L) else drawNavigation(L, lock) end
   drawStrip(L)
 
   -- right column: QR canvas, then the coordinates under it
@@ -3130,7 +3223,7 @@ end
 local function background(wgt)
   local now = getTime()
   readSensors()
-  updateLogic(now)
+  updateLogic(now, wgt.options)
 end
 
 local function refresh(wgt, event, touchState)
@@ -3158,7 +3251,7 @@ local function refresh(wgt, event, touchState)
   -- that path plus a few strings, a fraction of an instrument frame.
   local now = getTime()
   readSensors()
-  updateLogic(now)
+  updateLogic(now, wgt.options)
   -- Does any profile claim this RADIO? Ask before the zone test below: an
   -- unsupported panel is usually a small one too, and the zone checklist would
   -- send the pilot chasing Screens-setup toggles that cannot possibly help.
@@ -3187,7 +3280,7 @@ end
 
 return {
   name       = "GPSQR",
-  options    = {},
+  options    = compact and { { "Cells", VALUE, 0, 0, 12 } } or {},
   create     = create,
   update     = update,
   refresh    = refresh,
