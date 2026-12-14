@@ -1913,25 +1913,26 @@ local function fmtMsl(m) return fmtAlt(m + CFG.MSL_OFFSET) end
 --  DRAWING
 -- ===========================================================================
 local function buildColors()
-  C.bg     = lcd.RGB(14, 17, 23)
-  C.header = lcd.RGB(22, 27, 36)
-  C.card   = lcd.RGB(28, 34, 46)
-  C.card2  = lcd.RGB(37, 44, 59)
-  C.text   = WHITE
-  C.dim    = lcd.RGB(150, 160, 175)
+  -- helloredio palette; keep green status and black/white QR contrast.
+  C.bg     = lcd.RGB(16, 27, 48)
+  C.header = lcd.RGB(11, 18, 34)
+  C.card   = lcd.RGB(28, 44, 73)
+  C.card2  = lcd.RGB(20, 37, 66)
+  C.text   = lcd.RGB(242, 245, 255)
+  C.dim    = lcd.RGB(139, 154, 183)
   -- STALE readings are drawn in this instead of C.text: a plain "grayed out"
   -- look, the universal idiom for "not live". Deliberately NOT amber or red --
   -- those already mean "the flight controller is unhappy" on the ARMED pill, and
   -- a frozen reading is not an alarm, it is just old.
-  C.stale  = lcd.RGB(122, 134, 152)
-  C.label  = lcd.RGB(120, 132, 150)
+  C.stale  = lcd.RGB(139, 154, 183)
+  C.label  = lcd.RGB(126, 164, 244)
   C.green  = lcd.RGB(46, 204, 113)
-  C.blue   = lcd.RGB(52, 152, 219)
-  C.amber  = lcd.RGB(241, 196, 15)
-  C.purple = lcd.RGB(165, 105, 220)
-  C.teal   = lcd.RGB(26, 188, 156)
-  C.orange = lcd.RGB(230, 126, 34)
-  C.red    = lcd.RGB(231, 76, 60)
+  C.blue   = lcd.RGB(126, 164, 244)
+  C.amber  = lcd.RGB(255, 206, 115)
+  C.purple = lcd.RGB(238, 85, 112)
+  C.teal   = lcd.RGB(145, 180, 255)
+  C.orange = lcd.RGB(238, 85, 112)
+  C.red    = lcd.RGB(238, 85, 112)
   C.white  = WHITE
 end
 

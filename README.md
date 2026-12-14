@@ -1,5 +1,20 @@
 # GPSQR
 
+## helloredio edition
+
+This fork pairs GPSQR with the [helloredio theme](https://github.com/szkocot/helloredio)
+for the blue/red HelloRadio V12 / V12 MAX: navy surfaces, pale text, blue labels
+and blue/red card accents. Amber warnings, green status indicators, gray stale
+readings and the black/white QR code keep their original meanings. Telemetry,
+QR encoding and layout logic are unchanged by this palette update.
+
+Download `GPSQR-1.2.2-helloredio.zip` from the
+[helloredio release](https://github.com/szkocot/GPSQR/releases/tag/v1.2.2-helloredio.1),
+then copy `WIDGETS/GPSQR` to the SD card's `WIDGETS` folder. Remove the old
+`main.luac` cache when replacing `main.lua`, safely eject and restart the radio.
+The screenshots below show the original colors. The helloredio palette has not
+been tested in a simulator or on a physical radio.
+
 ### A modern UI for modern radios.
 
 Full-screen GPS and ELRS telemetry for EdgeTX color radios, with a scannable Google-Maps QR code of your model's position.
@@ -64,7 +79,7 @@ Lost a quad in a field? Point your phone at the radio. GPSQR keeps a live, scann
 
 **Use GPSQR 1.2.2 from this fork.** The upstream **1.2.1 release does not support 320×240** and shows `unsupported screen size`, even with a full-screen widget zone. Version 1.2.2 already contains a dedicated compact layout; this fork packages that existing support.
 
-1. Download `GPSQR-1.2.2-320x240.zip` from [this fork's releases](https://github.com/szkocot/GPSQR/releases/latest).
+1. Download `GPSQR-1.2.2-helloredio.zip` from [the helloredio release](https://github.com/szkocot/GPSQR/releases/tag/v1.2.2-helloredio.1).
 2. Close GPSQR on the radio, then extract the archive to the SD card root. Replace the old `WIDGETS/GPSQR/main.lua` (the version near the top must read `1.2.2`). Remove any old `main.luac` in that folder so no compiled 1.2.1 copy remains.
 3. Safely eject the SD card and restart the radio, then follow the full-screen setup below: one zone, top bar, flight mode, sliders and trims all OFF.
 
